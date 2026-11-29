@@ -10,7 +10,8 @@
 */
 (function(){
   'use strict';
-  var m = /^\/t\/([A-Za-z0-9_-]{1,40})\//.exec(location.pathname);
+  // .../t/<id>/... : le site peut être à la racine ou dans un dossier (GitHub Pages)
+  var m = /\/t\/([A-Za-z0-9_-]{1,40})\//.exec(location.pathname);
   if (!m) return;
   var id = m[1];
   var pont = null;

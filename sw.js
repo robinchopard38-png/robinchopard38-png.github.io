@@ -7,13 +7,20 @@
   par la page du parc, qui les envoie au tonneau par MQTT (voir __pont dans
   index.html). Pour l'appli, tout se passe comme sur tonneau.local.
 
-  - /t/<id>/xxx            -> /xxx sur le tonneau <id>
-  - /api/..., /logos/...   -> idem, quand la requête vient d'une page /t/<id>/
-  - /pont-shim.js, /sw.js, et toute autre adresse : réseau normal (GitHub Pages)
-  Dans les pages HTML du tonneau, on ajoute /pont-shim.js (WebSocket relayé).
+  BASE = dossier du site : "/" à la racine du domaine, "/tonneaux-console/" sur
+  GitHub Pages (https://<compte>.github.io/tonneaux-console/). Tout est calculé à
+  partir de là : le site fonctionne aux deux endroits.
+
+  - BASE t/<id>/xxx        -> /xxx sur le tonneau <id>
+  - /api/..., /logos/...   -> idem, quand la requête vient d'une page BASE t/<id>/
+                              (adresses absolues des pages du tonneau : le service
+                              worker les reçoit quand même, la page étant à lui)
+  - pont-shim.js, sw.js, et toute autre adresse : réseau normal (GitHub Pages)
+  Dans les pages HTML du tonneau, on ajoute BASE pont-shim.js (WebSocket relayé).
 */
 'use strict';
 
+const BASE = new URL(self.registration.scope).pathname; // se termine toujours par "/"
 const DELAI_MS = 35000;            // requête sans réponse : abandon
 const CACHE_LOGOS = 'logos-v1';    // logos gardés 24 h (comme sur le tonneau : max-age=86400)
 const DUREE_CACHE_LOGOS_MS = 24 * 3600 * 1000;
@@ -21,15 +28,19 @@ const DUREE_CACHE_LOGOS_MS = 24 * 3600 * 1000;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
+function echapperRegex(t){ return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+const MOTIF_TONNEAU = new RegExp('^' + echapperRegex(BASE) + 't/([A-Za-z0-9_-]{1,40})(/.*)?$');
+const MOTIF_PARC = new RegExp('^' + echapperRegex(BASE) + '(index\\.html)?$');
+
 function tonneauDeChemin(chemin){
-  const m = /^\/t\/([A-Za-z0-9_-]{1,40})(\/.*)?$/.exec(chemin);
+  const m = MOTIF_TONNEAU.exec(chemin);
   return m ? { id: m[1], chemin: m[2] || '/' } : null;
 }
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;               // polices Google, unpkg… : réseau
-  if (url.pathname === '/pont-shim.js' || url.pathname === '/sw.js') return;
+  if (url.pathname === BASE + 'pont-shim.js' || url.pathname === BASE + 'sw.js') return;
   const direct = tonneauDeChemin(url.pathname);
   if (direct){ event.respondWith(relayer(event.request, direct.id, direct.chemin + url.search)); return; }
   // Adresse absolue (/api/..., /logos/...) demandée par une page du tonneau
@@ -77,15 +88,15 @@ async function relayer(requete, id, chemin){
 // refuse de démarrer « dans un cadre » : ici le cadre est voulu (page du parc),
 // seule une page du tonneau dans une page du tonneau compte.
 function adapterHtml(html){
-  const injection = '<script src="/pont-shim.js"></script>';
+  const injection = '<script src="' + BASE + 'pont-shim.js"></script>';
   html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + injection) : injection + html;
   return html.replace('dansUnCadre = window.self !== window.top', 'dansUnCadre = window.parent !== window.top');
 }
 
-// La page du parc (fenêtre principale, adresse "/") fait le travail MQTT.
+// La page du parc (fenêtre principale, adresse BASE) fait le travail MQTT.
 async function demanderAuParc(demande){
   const fenetres = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
-    .filter(c => c.frameType !== 'nested' && /^\/(index\.html)?$/.test(new URL(c.url).pathname));
+    .filter(c => c.frameType !== 'nested' && MOTIF_PARC.test(new URL(c.url).pathname));
   if (!fenetres.length) throw new Error('Page du parc fermée');
   let derniere = 'Tonneau injoignable';
   for (const fenetre of fenetres){

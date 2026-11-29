@@ -24,10 +24,11 @@
   Écrans : connexion · Mes tonneaux · fiche d'un tonneau (+ panneau Modifier)
            · Mises à jour · appli du tonneau à distance.
 
-  APPLI À DISTANCE : le cadre /t/<id>/ affiche l'appli du tonneau. sw.js
+  APPLI À DISTANCE : le cadre t/<id>/ affiche l'appli du tonneau. sw.js
   intercepte ses requêtes et les passe à window.__pont (plus bas), qui les
-  envoie au tonneau par MQTT. Le site doit être à la RACINE du domaine
-  (<compte>.github.io) pour que sw.js voie aussi /api/... et /logos/...
+  envoie au tonneau par MQTT. Le site peut être à la racine du domaine OU dans
+  un dossier (<compte>.github.io/tonneaux-console/) : sw.js reçoit aussi les
+  /api/... et /logos/... des pages du tonneau, puisqu'elles sont sous son contrôle.
   Les réglages administrateur (Balance, Pompes, Cycles, Sauvegarde, logos)
   ne s'ouvrent que par ce chemin : le tonneau les refuse sur son Wi-Fi.
 -->
@@ -679,7 +680,9 @@ setInterval(() => {
 
 // Requêtes transmises par sw.js
 if ('serviceWorker' in navigator){
-  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  // Adresses RELATIVES : le site marche à la racine du domaine comme dans un
+  // dossier (GitHub Pages : https://<compte>.github.io/tonneaux-console/).
+  navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {
     if (!ev.data || ev.data.type !== 'pont-requete' || !ev.ports[0]) return;
     window.__pont.requete(ev.data.demande).then(r => ev.ports[0].postMessage(r, r.corps ? [r.corps] : []));
@@ -694,7 +697,7 @@ window.addEventListener('tonneau-session-expiree', () => {
 async function ouvrirAppli(id){
   if (!('serviceWorker' in navigator)){ avis('Ce navigateur ne permet pas d’ouvrir l’appli à distance.'); return; }
   try{
-    await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    await navigator.serviceWorker.register('sw.js', { scope: './' });
     await navigator.serviceWorker.ready;
   }catch(e){ avis('Relais indisponible : ' + e.message); return; }
   aller({ ecran: 'appli', id });
@@ -1072,7 +1075,7 @@ function ecranAppli(id){
         <p id="injoignable-texte"></p>
         <div class="boutons"><button class="btn principal" data-recharger>Réessayer</button><button class="btn" data-quitter-appli>Retour à la fiche</button></div>
       </div>
-      <iframe id="cadre-appli" data-id="${esc(id)}" src="/t/${encodeURIComponent(id)}/" title="Appli du tonneau ${esc(nom)}"></iframe>
+      <iframe id="cadre-appli" data-id="${esc(id)}" src="t/${encodeURIComponent(id)}/" title="Appli du tonneau ${esc(nom)}"></iframe>
     </div>
   </main>`;
 }
